@@ -633,6 +633,14 @@ What the console does, beyond what the expected results show:
   center only at 2x with both covered. PsParamGen is always the center. The
   sample offsets are (1/4, -1/4) and (-1/4, 1/4) at 2x, and (3/8, -3/8),
   (-1/8, -1/8), (1/8, 1/8) and (-3/8, 3/8) at 4x, y down.
+- Multisample coverage (`msaa`, every slot): a pixel is drawn when the
+  triangle covers one of its samples by the top-left rule, at the offsets
+  above. With PA_SC_AA_CONFIG.MAX_SAMPLE_DIST 0 a triangle is also dropped
+  from a 2x2 quad when one of its edges has all four of the quad's pixel
+  centres outside (the top-left rule deciding centres on the edge), so
+  triangles covering only samples toward the quad's outside go missing.
+  MSAA_NUM_SAMPLES 2 at 4x samples the centre and (-3/8, 3/8). Without
+  PA_SC_AA_CONFIG only the centre is sampled.
 - Colour writes (`cwround`, `cwulp`): after the exponent bias (a float32
   scale by 2^bias), unorm channels (8_8_8_8, 2_10_10_10, AS_10_10_10_10's
   colour and GAMMA's 10-bit linear value) clamp to [0, 1], truncate the
