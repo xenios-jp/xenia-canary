@@ -539,9 +539,25 @@ What the console does, beyond what the expected results show:
   1024 minus that); 7e3 the same, shifted left 6 out of 65536.
   16_16_16_16 takes the constant's fixed point value, unclamped, and
   16_16_16_16_FLOAT reads 0.
-- Blending (`sprite10`): the 10-bit blender expands operands to 10 bits,
-  takes factors q + (q >> 9), and floors the sum of products >> 12 before
-  clamping; a host that rounds lands one high in most pixels.
+- Blending (`sprite10`, `blend`): the fixed point formats' blender works on
+  10-bit operands. The source is first converted to what the target would
+  store (as Colour writes above), and both it and the destination are then
+  expanded to 10 bits: 8-bit channels by replication (v << 2 | v >> 6),
+  GAMMA's through its decode (g below 64 is g; below 96, 2 g - 64; below
+  192, 4 g - 256; else 8 g - 1024; plus that times 2^k >> 10, k the
+  segment 0 to 3), 2_10_10_10's 2-bit alpha times 341. AS_10_10_10_10
+  blends its source alpha at 10 bits but its destination as the stored 2
+  bits times 341. A 10-bit q gives the factor q + (q >> 9) out of 1024
+  and its INV 1024 minus that; ONE is 1024, a constant's q its 10-bit
+  unorm, SRC_ALPHA_SATURATE's q min(source alpha, 1023 - destination
+  alpha) (ONE in alpha). MIN and MAX take the 10-bit operands. The result
+  is clamp(sum >> 10, 0, 1023), floored, and is stored truncated: 8 bits
+  >> 2, GAMMA by the truncating encode (l below 64 is l; below 128,
+  l / 2 + 32; below 512, l / 4 + 64; else l / 8 + 128), 2-bit alpha >> 8.
+  Exact on every mode of 8_8_8_8, 8_8_8_8_GAMMA, 2_10_10_10 and
+  2_10_10_10_AS_10_10_10_10, and `sprite10`; a host that rounds lands one
+  high in most pixels. A GAMMA target resolved into 8_8_8_8 reads
+  round(decode(g) 255 / 1023).
 - Gamma MSAA resolves (`gmexp`): the colour is the encode of the truncated
   mean of the samples' 10-bit linear decodes, decoded again, over 1023; the
   alpha the truncated mean of the 10-bit expansions, cut to 8 bits ((a10 >>
