@@ -333,7 +333,12 @@ What the console does, beyond what the expected results show:
   point n with round half up: unsigned (L r + 32 + 32 (L >> (k + 5))) >> 6
   over 2^F (8_8_8_8 and both AS_16 widths, every word); signed 8-bit
   m = min(|L|, 127 * 64), sign (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
-  so a -128 texel weighs -128 in the lerp. Signed 8-bit is sign and magnitude m (7 bits):
+  so a -128 texel weighs -128 in the lerp.
+  EXPAND bilinear lerps the clamped integers (signed I, unsigned
+  I mod 2^32 + (I < 0)) in one stage, rounding the magnitude half up, then
+  converts as for a point: 99.4% or more of every EXPAND test, the rest
+  near 2^31 and 2^32 (open). 24_8 bilinear is not exact yet: a float lerp
+  of the converted depths rounded to nearest fits 93% (1D) and 87% (2D). Signed 8-bit is sign and magnitude m (7 bits):
   (129 m + (m >> 6)) / 2^14, -128 and -127 give -1. Signed 16-bit is sign
   and magnitude m = min(|v|, 32767): RTZ((32769 m + (m >> 14)) / 2^30).
   DXT1 colours expand to 8 bits first and convert with the 8-bit rule
