@@ -373,6 +373,16 @@ What the console does, beyond what the expected results show:
   unsigned RTZ(I mod 2^32) / 2^16. So |h| below 2^-7 truncates to multiples of
   2^-16. Exact over all 65536 values of 16_EXPAND, 16_16_EXPAND and
   16_16_16_16_EXPAND.
+- 16-bit float textures (`texhalf`, `texhalffilt`, `texholeswz`, `tfetch`):
+  16_FLOAT, 16_16_FLOAT and 16_16_16_16_FLOAT have no infinity or NaN.
+  Exponent 31 is a normal number, (1 + m / 1024) 2^16 up to 131008 (0x7C00
+  is 65536, 0xFFFF -131008), as in vertex fetch. -0 and denormals are exact,
+  the sign and num_format fields change nothing, and exp_adjust scales the
+  value. This is exact over all 65536 values. Bilinear does not lerp the
+  floats: it lerps each byte of the half's bits as an 8-bit channel, as
+  24_8_FLOAT does, with 6-bit weights ((a (64 - w) + b w) >> 6, 2D in one
+  stage >> 12), and then decodes the half. So a blend of two values can be
+  far from both (0x7A6C and 0xFE93 at 1/4 give 0x9B75, -0.0036).
 - exp_adjust (`texholefmt`, `texholecube`): a power of two scale 2^n of the
   converted result for n = -32 .. 31, point, bilinear, signed and cube
   faces; 32_FLOAT keeps denormals before the scale.
