@@ -204,6 +204,11 @@ Suites:
 - `blend32f`, `blend1616`: 32_FLOAT's, 16_16's and 16_16_FLOAT's alpha,
   colour and constant factors on each side, over values small enough not to
   saturate.
+- `blendedge`: the blenders' rounding where `targets`' random states found
+  it: 16-bit subtraction and MIN/MAX of fractional products, 7e3 under a
+  SRC_ALPHA_SATURATE destination factor, format 12 MIN/MAX of nearly equal
+  terms, 16_16_16_16_FLOAT over NaN and infinite destinations and 32_FLOAT
+  subtraction of large products.
 - `blend7e3b`, `blendfloatlimits`: the 7e3 blender's destination term under
   constant and alpha factors, every exponent against every constant; both
   float10 formats' nine `blend` modes over special float32 sources,
@@ -708,13 +713,15 @@ What the console does, beyond what the expected results show:
   2_10_10_10_AS_10_10_10_10, and `sprite10`; a host that rounds lands one
   high in most pixels. A GAMMA target resolved into 8_8_8_8 reads
   round(decode(g) 255 / 1023).
-- 16-bit blending (`blend`, `targets1`-`targets3`): 16_16_16_16 blends Q10
+- 16-bit blending (`blend`, `blendedge`, `targets1`-`targets4`): 16_16_16_16 blends Q10
   values, the source as fx16 (v 1024 rounded half up, clamped) and the
   destination as stored. The factors are those Q10 values themselves (ONE
   1024, INV 1024 - f, SRC_ALPHA_SATURATE min(source alpha, 1024 -
-  destination alpha), constants their fx16, unclamped). Each product is
-  floored to Q11 ((v f) >> 9), the two combine, and the result is (r + 1)
-  >> 1 clamped to 16 bits. 16_16_16_16_FLOAT runs the same blender on the
+  destination alpha), constants their fx16, unclamped). ADD and the two
+  subtractions floor each product to Q11 ((v f) >> 9), a subtracted product
+  negated first, add them and give (r + 1) >> 1; MIN and MAX compare the
+  products and floor the chosen one to Q10 ((v f) >> 10). The result clamps
+  to 16 bits. 16_16_16_16_FLOAT runs the same blender on the
   halves' bit patterns as int16 (constant factors read 0). 16_16 and
   16_16_FLOAT (`blend1616`) blend red under the colour control and green as
   the alpha lane under the alpha control, the alpha factors reading green
@@ -725,16 +732,21 @@ What the console does, beyond what the expected results show:
   alpha control. A colour or alpha factor reads a lane value v (1024 - v for
   INV, min(source alpha, 1024 - destination alpha) for SRC_ALPHA_SATURATE)
   as sign(v) ((|v| & 255) + (|v| >> 8)) << 8, constants as 0, and each
-  product wraps to 32 bits before the >> 9. Its colour mask's red bit writes
+  product wraps to 32 bits before the >> 9. Its subtractions floor the
+  difference of the two Q11 floors (((x >> 9) - (y >> 9)) >> 1) instead; 8
+  of `blendedge`'s 8,192 subtracted lanes and 2 of `targets4`'s words, all
+  exact halves, round up instead (unknown). Its colour mask's red bit writes
   the whole word.
   2_10_10_10_FLOAT_AS_16_16_16_16 uses it too, with the source fx16
   clamped to 32767, the destination's 7e3 value times 1024 and its 2-bit
   alpha a 341 + (a >> 1); colour stores the 7e3 truncation of r / 1024,
-  alpha r >> 8 in 0..3. Exact on every `blend` mode; random states in
-  `targets1`-`targets3` still leave a few percent of 16_16_16_16 and
-  16_16_16_16_FLOAT words one off.
-- 7e3 blending (`blend7e3`, `blend7e3b`, `blendfloatlimits`, `blend`,
-  `blendoverlap`): 2_10_10_10_FLOAT doesn't normalise. An operand is
+  alpha r >> 8 in 0..3. Exact on every `blend` mode and all but 9
+  `blendedge` and 2 `targets3` format 12 pixels, MAX of a source with factor
+  ONE against a destination term less than 0.5 below it, where the console
+  takes the destination term (unknown); `targets2` leaves one
+  16_16_16_16_FLOAT pixel.
+- 7e3 blending (`blend7e3`, `blend7e3b`, `blendfloatlimits`, `blendedge`,
+  `blend`, `blendoverlap`, `targets1`): 2_10_10_10_FLOAT doesn't normalise. An operand is
   exponent b and significand 128 | m (m alone at b 0, counted as b 1). Each
   operand keeps 2 guard bits (truncated) when shifted, is multiplied by its
   factor, and the two combine (+, -, min, max) and floor. The factors are q
@@ -745,7 +757,8 @@ What the console does, beyond what the expected results show:
   factors, E is the larger of the source's exponent and the destination's
   (the destination's counting only when its factor isn't ZERO, the source's
   even under ZERO) and both operands shift down to E. Under SRC_COLOR,
-  SRC_ALPHA, DST_COLOR, DST_ALPHA, CONSTANT_COLOR and CONSTANT_ALPHA, E is
+  SRC_ALPHA, DST_COLOR, DST_ALPHA, CONSTANT_COLOR, CONSTANT_ALPHA and
+  SRC_ALPHA_SATURATE, E is
   the source's exponent (0 for a zero source), the source doesn't shift, and
   the destination shifts down by (E - its exponent) mod 8 in red and green
   and not at all in blue. The result wraps modulo 512 at E, shifts down a
@@ -753,8 +766,7 @@ What the console does, beyond what the expected results show:
   saturating to 0x3FF past exponent 7 and staying r below 128 at exponents
   0 and 1. Alpha blends its 2-bit values a 341 + (a >> 1) with the
   16_16_16_16 blender, constants their 10-bit unorm q + (q >> 9), stored r
-  >> 8. Exact on all five suites; `targets1`'s random states leave a few
-  hundred 7e3 words over out-of-range sources.
+  >> 8. Exact on all seven suites.
 - Resolve conversions (`rb`): the source is decoded as the target stores it
   and converted to the destination: unorm destinations round half up,
   16_16_16_16 takes round(n 65535 / 1024) of a fixed point n, 16-bit float
