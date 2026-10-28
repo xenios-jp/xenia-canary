@@ -673,6 +673,10 @@ What the console does, beyond what the expected results show:
   S / 16 max(|A|, |B|), A and B the depth slopes per pixel, a negative S
   subtracting it (every plane and scale of `zoffset2`, to the plane rule's
   rounding). oDepth takes no offset.
+- NaN depth (`depthnan`): an oDepth NaN goes by its sign, quiet or
+  signaling, from a constant or a fetch, through a select or MAX: + stores
+  1.0 (0xFFFFFF in D24S8, 0xF00000 in D24FS8), - stores 0. A 32_FLOAT
+  fetch keeps the NaN's payload (0x7FC00001 stays 0x7FC00001).
 - Hierarchical depth (`hiz1`-`hiz5`): RB_HIZCONTROL bit 0 writes the
   buffer, bit 1 tests it, bit 4 makes the test greater-than; bits above 17
   move it. The test ignores the depth compare, so it rejects ALWAYS draws,
