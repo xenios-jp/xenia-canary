@@ -758,6 +758,14 @@ What the console does, beyond what the expected results show:
   signaling, from a constant or a fetch, through a select or MAX: + stores
   1.0 (0xFFFFFF in D24S8, 0xF00000 in D24FS8), - stores 0. A 32_FLOAT
   fetch keeps the NaN's payload (0x7FC00001 stays 0x7FC00001).
+- Depth resolves (`zresolve2`, every word): a Resolve of D24S8 or D24FS8
+  copies the stored words (depth << 8 | stencil) unconverted, raw or
+  converting, into every 32bpp destination format and number format, and
+  raw into 64bpp ones as 32bpp tiles. A converting Resolve to 16_16_16_16
+  or 16_16_16_16_FLOAT reads source pixels 2k and 2k + 1 of a row as one
+  64bpp pixel k (dwords 0 and 1) and writes it, still unconverted, to
+  destination x = (k & 1) | ((k & ~1) << 1) of the 64bpp tiled layout;
+  the destination pixels with x & 2 set are left as they were.
 - Hierarchical depth (`hiz1`-`hiz5`): RB_HIZCONTROL bit 0 writes the
   buffer, bit 1 tests it, bit 4 makes the test greater-than; bits above 17
   move it. The test ignores the depth compare, so it rejects ALWAYS draws,
