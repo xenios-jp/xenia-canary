@@ -193,6 +193,8 @@ Suites:
   rounding at each format's boundaries, blend constants per format, more
   alpha test references, 8_8_8_8_GAMMA at 2x and 4x through every resolve
   and Metro: Last Light's sprite blend.
+- `blend7e3`: the 2_10_10_10_FLOAT blender's factors under every op, for
+  in-range codes at every exponent and exact 2-bit alphas.
 - `zplane1`-`zplane3`, `zvertex1`, `zvertex2`, `zoffset1`, `zoffset2`,
   `zresolve1`: depth interpolated over triangles, from a vertex's Z, W and
   viewport, with constant polygon offsets, and depth resolved to other
@@ -628,7 +630,8 @@ What the console does, beyond what the expected results show:
   bits times 341. A 10-bit q gives the factor q + (q >> 9) out of 1024
   and its INV 1024 minus that; ONE is 1024, a constant's q its 10-bit
   unorm, SRC_ALPHA_SATURATE's q min(source alpha, 1023 - destination
-  alpha) (ONE in alpha). MIN and MAX take the 10-bit operands. The result
+  alpha), in the alpha channel too. MIN and MAX compare the two products,
+  factors applied, unlike Direct3D (`targets1`-`targets3`). The result
   is clamp(sum >> 10, 0, 1023), floored, and is stored truncated: 8 bits
   >> 2, GAMMA by the truncating encode (l below 64 is l; below 128,
   l / 2 + 32; below 512, l / 4 + 64; else l / 8 + 128), 2-bit alpha >> 8.
@@ -636,6 +639,45 @@ What the console does, beyond what the expected results show:
   2_10_10_10_AS_10_10_10_10, and `sprite10`; a host that rounds lands one
   high in most pixels. A GAMMA target resolved into 8_8_8_8 reads
   round(decode(g) 255 / 1023).
+- 16-bit blending (`blend`, `targets1`-`targets3`): 16_16_16_16 blends Q10
+  values, the source as fx16 (v 1024 rounded half up, clamped) and the
+  destination as stored. The factors are those Q10 values themselves (ONE
+  1024, INV 1024 - f, SRC_ALPHA_SATURATE min(source alpha, 1024 -
+  destination alpha), constants their fx16, unclamped). Each product is
+  floored to Q11 ((v f) >> 9), the two combine, and the result is (r + 1)
+  >> 1 clamped to 16 bits. 16_16_16_16_FLOAT runs the same blender on the
+  halves' bit patterns as int16 (constant factors read 0), and 32_FLOAT on
+  the word's two 16-bit halves as int16 lanes (exact for ONE, ZERO and
+  constant factors; its alpha and colour factors are still unknown).
+  2_10_10_10_FLOAT_AS_16_16_16_16 uses it too, with the source fx16
+  clamped to 32767, the destination's 7e3 value times 1024 and its 2-bit
+  alpha a 341 + (a >> 1); colour stores the 7e3 truncation of r / 1024,
+  alpha r >> 8 in 0..3. Exact on every `blend` mode; random states in
+  `targets1`-`targets3` still leave a few percent of 16_16_16_16 and
+  16_16_16_16_FLOAT words one off.
+- 7e3 blending (`blend7e3`, `blend`, `blendoverlap`): 2_10_10_10_FLOAT
+  doesn't normalise. An operand is exponent b and significand 128 | m (m
+  alone at b 0, counted as b 1). E is the larger of the source's exponent
+  and the destination's, the destination's counting only when its factor
+  isn't ZERO (the source's counts even under ZERO). Each operand shifts down
+  to E keeping 2 guard bits (truncated), is multiplied by its factor (q +
+  (q >> 9) out of 1024 for a 10-bit q, 2-bit alphas times 341, constants
+  their 10-bit unorm), and the two combine (+, -, min, max) and floor. The
+  result wraps modulo 512 at E, shifts down a bit per exponent while 256 or
+  more, and stores E << 7 | (r & 127), saturating to 0x3FF past exponent 7
+  and staying r below 128 at exponents 0 and 1. Alpha blends its 2-bit
+  values a 341 + (a >> 1) with the 16_16_16_16 blender, stored r >> 8.
+  Exact for every source factor and op with destination factor ZERO, ONE,
+  INV_SRC_ALPHA or INV_DST_ALPHA; destination SRC_ALPHA, DST_ALPHA,
+  CONSTANT_COLOR and CONSTANT_ALPHA give the destination term a scale that
+  isn't this rule (unknown), and colour factors above 1 multiply roughly by
+  their significand.
+- Resolve conversions (`rb`): the source is decoded as the target stores it
+  and converted to the destination: unorm destinations round half up,
+  16_16_16_16 takes round(n 65535 / 1024) of a fixed point n, 16-bit float
+  destinations convert as colour writes do (a half to half copy keeps the
+  bits, -0 included) and 8_8_8_8 read as uint (number 2) rounds and clamps
+  to 0..255.
 - Gamma MSAA resolves (`gmexp`): the colour is the encode of the truncated
   mean of the samples' 10-bit linear decodes, decoded again, over 1023; the
   alpha the truncated mean of the 10-bit expansions, cut to 8 bits ((a10 >>
