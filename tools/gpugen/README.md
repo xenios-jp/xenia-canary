@@ -314,6 +314,17 @@ What the console does, beyond what the expected results show:
   same address for base and mips only the mip address is read. `levels 0-N`
   and `1-N` give the same tail. Tiled and linear agree, as do 1, 2, 4, 8
   and 16 byte blocks.
+- Vertex fetch conversion (`vfetch`): a k-bit unsigned field n converts
+  as RTZ(n / (2^k - 1)) for every width up to 32, integers as RTZ(n) (the
+  32-bit ones round toward zero, 0xFFFFFFFF giving 0x4F7FFFFF). Signed
+  normalized fields convert as RTZ(max(n / (2^(k-1) - 1), -1)), -2^(k-1)
+  and -(2^(k-1) - 1) both -1, in both signed_rf_mode values: the no-zero
+  mode reads 0 as 0. 16-bit floats have no infinity or NaN, exponent 31
+  being 2^16 (0xFFFF is -131008), and keep -0 and denormals; 32-bit floats
+  pass their bits through. exp_adjust scales by exactly 2^n. Components the
+  format lacks are not written: the console returns whatever the register
+  held, which in this suite is another vertex's register from an earlier
+  draw, so those lanes are environment and not checked by the model.
 - Fill of the components a format lacks (`texholeswz`): 1-component formats
   (8, 8_A, 8_B, 16, 16_FLOAT, 32_FLOAT, 24_8, DXT5A) read RRRR, 2-component
   ones (8_8, 16_16, 16_16_FLOAT, 16_16_EXPAND, 32_32_FLOAT, DXN, CTX1) RGRG,
