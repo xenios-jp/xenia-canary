@@ -364,28 +364,36 @@ What the console does, beyond what the expected results show:
   F 18 and 11 bits 1025 F 20); 4 bits replicate m to 7 bits (m << 4 |
   m << 1 | m >> 2) and convert with the 8-bit rule; 2 bits read 1 as 1 and
   -1 and -2 as -1; 1_5_5_5's 1-bit alpha reads -1 as -129 / 2^14.
-- Fixed bilinear (`texholefmt`, `texholebil`): the fields lerp with 6-bit
-  weights in one stage, S = sum t wx wy in 1/4096 (signed fields two's
-  complement), floored to L in 1/64, then L converts like a point n with
-  round half up: unsigned (L r + 32 + 32 [L r >= 2^(F - 1) 64]) >> 6 over
-  2^F with the point's r and F, the second 32 from a result of 1/2 up (for
-  2_10_10_10_AS_16's 2-bit alpha from L = 97, below the field's top bit;
-  the other widths fit either); signed m = min(|L|, (2^b - 1) 64) the
-  same over its magnitude's r and F (8-bit (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
-  so a -128 texel weighs -128 in the lerp). Every word of the 8-bit,
-  16-bit, 5_6_5, 6_5_5, 1_5_5_5 and AS_16 tests, signed and unsigned, 1D
-  and 2D. In 2D the sum keeps 1/256 rather than 1/64: L = S >> 4 converts
-  with 128 for 32 and a shift of 8 (`texps`, every 8_8_8_8 word, unsigned,
-  signed and gamma; the vertex shader tests' weights, multiples of 1/8,
-  can't tell the two apart). 4_4_4_4 expands its
-  fields to bytes first (unsigned 17 n; signed as its point, -8 as -128)
-  and filters them as 8-bit. In 2D, filter channel 0 of each 32-bit pass
-  keeps only 1/16 (L floored to 1/16), and the swizzle moves it with its
-  component: X of 8, 8_8, 8_8_8_8 and 4_4_4_4, X and its RGRG copy (lane 2)
-  of 16 and 16_16, X and Z of 16_16_16_16 (8_8_8_8 ZWXY has it in lane 2,
-  XXXX in all four, YYYY in none). 8's lanes 1 to 3 and 8_8's lane 2 are
-  filled before the filter and keep 1/64, as do every lane of 5_6_5,
-  6_5_5, 1_5_5_5 and the AS_16 formats.
+- Fixed bilinear (`texholefmt`, `texholebil`, `texps`, `texacc`): each
+  field is left-justified in 8-bit filter channels (16-bit ones for 16-bit
+  fields and every AS_16 format: a high and a low byte channel), each
+  channel lerps its bytes with 6-bit weights in one stage, S = sum t wx wy
+  in 1/4096, and floors S to the channel's precision. Channel 0 of each
+  32-bit pass keeps 1/16, the others 1/256; a 16-bit field in X or Z keeps
+  its low byte to 1/16 and its high byte to 1/256, in Y or W its low byte to
+  1/256 and its high byte to 1/2048. The swizzle moves channel 0 with its
+  component: X of 8, 8_8, 8_8_8_8, 4_4_4_4, 5_6_5, 6_5_5 and 1_5_5_5, X and
+  its RGRG copy (lane 2) of 16, 16_16 and the AS_16 formats, X and Z of
+  16_16_16_16 (8_8_8_8 ZWXY has it in lane 2, XXXX in all four, YYYY in
+  none); fills that copy a component into another lane (8's lanes 1 to 3,
+  8_8's lane 2, RGBR's W) happen before the filter and keep 1/256. Unsigned,
+  the blend X of a b-bit field is then floored to L in 1/2^(b + 1) of the
+  field (8-bit fields keep their channel's 1/256 or 1/16) and converts like
+  a point n with round half up and the point's top-bit term: (L r + h + h
+  [L >= 2^(b - 1 + p)]) >> p over 2^F, p the fraction bits of L, h =
+  2^(p - 1), with the point's r and F, so 15 + 33/64 in 5 bits reads 512 /
+  1024 and 16 reads 529 / 1024. Signed fields lerp offset binary (each
+  field's sign bit flipped, flipped back after), and the magnitude m of the
+  blend is truncated to 1/2^b of the field (8-bit: -128 weighs -128) and
+  converts over its magnitude's r and F: (min(m, (2^(b-1) - 1) 2^p) r + h +
+  h [m >= 2^(b - 2 + p)]) >> p, negative for a negative blend, -0 when a
+  negative blend truncates to 0. 4_4_4_4 expands its fields to bytes first
+  (unsigned 17 n; signed as its point, -8 as -128); 1_5_5_5's alpha is the
+  byte 0xFF n (signed: -1 is the byte -1, reading -129 / 2^14 or less);
+  2_10_10_10_AS_16's 2-bit alpha is a 10-bit field, 341 n unsigned and 511,
+  -511, -512 for 1, -1, -2 signed, and filters as one. Every word of
+  `texacc` (14 formats, signed and unsigned, 2D at every 1/64 weight and 1D
+  across each field's midpoint), `texps` and `texholebil`.
   2_10_10_10, 10_11_11 and 11_11_10 (not AS_16) do not lerp their fields:
   unsigned, each byte of the texel lerps as an 8-bit channel, as
   24_8_FLOAT's do ((sum b w) >> 12), and the blended word decodes as a
