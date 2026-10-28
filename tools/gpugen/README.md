@@ -590,10 +590,10 @@ What the console does, beyond what the expected results show:
 - Vertex snapping (`snap`, `snap2`): PA_SU_VTX_CNTL quant_mode 5, 6 and 7
   rasterize nothing, at every round_mode. Modes 0 to 4 move the edges of
   `snap2`'s wide rows as Xenia doesn't, which snaps no vertices. Modes 0 to
-  3 snap screen positions to 1/16, 1/8, 1/4 and 1/2 pixel; round_mode 0
-  truncates, 1 rounds half up, 2 half to even, 3 half to odd. Mode 4 (1
-  pixel) doesn't follow the pattern (round_mode 3 draws rows 15 to 30 of
-  `snap2`'s; open). Coverage, PsParamGen.zw and the attribute weights come
+  4 snap screen positions to 1/16, 1/8, 1/4, 1/2 and 1 pixel; round_mode 0
+  truncates, 1 rounds half up, 2 half to even, 3 half to odd (coverage of
+  every test of both suites; at 1 pixel, half-pixel row edges move whole
+  rows). Coverage, PsParamGen.zw and the attribute weights come
   from the snapped positions, the attributes themselves are the vertices'.
 - Barycentrics (`ijprobe`, `pixel_probes`, `snap`): PsParamGen.zw is (I, J),
   the weights of the two vertices that follow the origin vertex in draw
