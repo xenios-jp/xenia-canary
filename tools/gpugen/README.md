@@ -296,6 +296,16 @@ What the console does, beyond what the expected results show:
   base address. tri_clamp n = 1, 2
   or 3 leaves dead zones of 1/6, 1/4 or 3/8 at each end of a level: the
   blend weight in 1/64 is clamp(floor((f - 64 d) / (1 - 2 d)), 0, 64).
+  The mag filter applies at LOD <= 0 (LOD 0 included), the min filter
+  above. Trilinear filters each level as fixed bilinear describes (channel
+  precision, 1/16 in X), lerps the two levels by the 1/64 weight, floors
+  the blend to 1/256 and converts it with the 8-bit rule. Levels sit at
+  pitch 64 (a 32-wide level too); a packed 64x64 texture's tail puts levels
+  2 to 6 at mip address dwords 2064, 2056, 2052, 2560, 2304. A vertex
+  shader's anisotropic fetch takes one trilinear tap at the anisotropic LOD
+  (aniso 1 to 5, the fetch's aniso_filter overriding the constant's,
+  aniso_bias as Anisotropy describes); grad_exp_adjust (h = 1) leaves
+  register gradients alone. Every word of all 49 tests.
 - LOD (`texlod`, `texgrad`): the register LOD truncates toward zero to 1/64
   before the fetch constant's lod_bias (1/32) and the instruction's (1/16)
   are added, and the blend weight is the 1/64 fraction of the sum.
@@ -317,7 +327,10 @@ What the console does, beyond what the expected results show:
 - Cube maps (`texcube`): the face is floor(z), 6 to 7.99 reading face 0,
   addressed by clamp(s - 1, 0, 1) and clamp(t - 1, 0, 1) as a 2D layer
   under the fetch constant's clamp modes (at exactly 1 the mode decides).
-  Filtering never crosses a face edge.
+  Filtering never crosses a face edge: each face is a clamped 8x8 layer,
+  face f at 4 KiB f, filtered as fixed bilinear describes. exp_adjust
+  scales those results exactly (`texholecube` is texcube's words times 2^n
+  for n = 2, 3, -1, and the signed point and linear rules times 4).
 - Stacked and 3D textures (`texstack`): the slice is addressed like u and
   v, clamp_z (wrap too) applying to each slice after the half slice offset.
   Linear z filtering blends two slices by a 5-bit weight on stacked
