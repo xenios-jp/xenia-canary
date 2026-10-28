@@ -330,26 +330,62 @@ What the console does, beyond what the expected results show:
   ones (8_8, 16_16, 16_16_FLOAT, 16_16_EXPAND, 32_32_FLOAT, DXN, CTX1) RGRG,
   3-component ones (5_6_5, 6_5_5, 10_11_11, 11_11_10) RGBR. 4-component
   formats are untouched (1_5_5_5, 4_4_4_4 and 2_10_10_10 have their alpha).
-- Unorm conversion (`texholeswz`, `texholefmt`, `texholedepth`): an n-bit
-  field n converts as RTZ((n r + (n >> (k - 1))) / 2^F) in float, with
-  k bits, rep r and shift F: 4 bits r 4369 F 16, 5 bits 33 F 10, 6 bits 65
-  F 12, 8 bits 257 F 16; 2_10_10_10_AS_16's 10-bit fields r 1025 F 20 and
-  its 2-bit alpha r 0x55555 F 20. Every other width (2_10_10_10's 10 bits
-  and 2-bit alpha, 10_11_11's 10 and 11 bits, 16 bits) is n / (2^k - 1)
+- Unorm conversion (`texholeswz`, `texholefmt`, `texholedepth`,
+  `texholebil`): an n-bit field n converts as RTZ((n r + (n >> (k - 1))) /
+  2^F) in float, with k bits, rep r and shift F: 4 bits r 4369 F 16, 5 bits
+  33 F 10, 6 bits 65 F 12, 8 bits 257 F 16, 16 bits 65537 F 32 (n / 65535
+  is one ulp low for 13 of 5873 values, 0x9DFF to 0xEEFF); the AS_16
+  formats' 10-bit fields r 1025 F 20, 11-bit fields 2049 F 22 and 2-bit
+  alpha r 0x55555 F 20. The other widths (2_10_10_10's 10 bits and 2-bit
+  alpha, 10_11_11's and 11_11_10's 10 and 11 bits) are n / (2^k - 1)
   rounded toward zero. Point sampled (`texholeswz`, all 13 uncompressed
-  formats exact); 6_5_5 stores its fields 5, 5, 6 from the low bit.
-- Fixed bilinear (`texholefmt`): the texels' integers lerp with 6-bit
-  weights in one stage, S = sum t wx wy in 1/4096, floored to L in 1/64
-  (component 0 of 8_8_8_8 keeps only 1/16 in 2D), then L converts like a
-  point n with round half up: unsigned (L r + 32 + 32 (L >> (k + 5))) >> 6
-  over 2^F (8_8_8_8 and both AS_16 widths, every word); signed 8-bit
-  m = min(|L|, 127 * 64), sign (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
-  so a -128 texel weighs -128 in the lerp.
-  EXPAND bilinear lerps the clamped integers (signed I, unsigned
-  I mod 2^32 + (I < 0)) in one stage, rounding the magnitude half up, then
-  converts as for a point: 99.4% or more of every EXPAND test, the rest
-  near 2^31 and 2^32 (open). 24_8 bilinear is not exact yet: a float lerp
-  of the converted depths rounded to nearest fits 93% (1D) and 87% (2D). Signed 8-bit is sign and magnitude m (7 bits):
+  formats exact); 6_5_5 stores its fields 5, 5, 6 from the low bit,
+  10_11_11 11, 11, 10 and 11_11_10 10, 11, 11.
+- Signed fields (`texholebil`, every point test exact): a k-bit field v
+  converts as its sign and the magnitude m = min(|v|, 2^b - 1), b = k - 1,
+  so -2^b reads -1. 10 and 11 bits (not AS_16) give RTZ(m / (2^b - 1)); 5,
+  6, 8 and 16 bits and every AS_16 width give RTZ((m (2^b + 1) + (m >>
+  (b - 1))) / 2^2b) (5 bits r 17 F 8, 6 bits 33 F 10, AS_16 10 bits 513
+  F 18 and 11 bits 1025 F 20); 4 bits replicate m to 7 bits (m << 4 |
+  m << 1 | m >> 2) and convert with the 8-bit rule; 2 bits read 1 as 1 and
+  -1 and -2 as -1; 1_5_5_5's 1-bit alpha reads -1 as -129 / 2^14.
+- Fixed bilinear (`texholefmt`, `texholebil`): the fields lerp with 6-bit
+  weights in one stage, S = sum t wx wy in 1/4096 (signed fields two's
+  complement), floored to L in 1/64, then L converts like a point n with
+  round half up: unsigned (L r + 32 + 32 (L >> (k + 5))) >> 6 over 2^F with
+  the point's r and F; signed m = min(|L|, (2^b - 1) 64) the same over its
+  magnitude's r and F (8-bit (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
+  so a -128 texel weighs -128 in the lerp). Every word of the 8-bit,
+  16-bit, 5_6_5, 6_5_5, 1_5_5_5 and AS_16 tests, signed and unsigned, 1D
+  and 2D, except 2_10_10_10_AS_16's 2-bit alpha in 2D (97.3%: 109 words a
+  unit of 2^-20 high, all at x from 1.5 to 2; open). 4_4_4_4 expands its
+  fields to bytes first (unsigned 17 n; signed as its point, -8 as -128)
+  and filters them as 8-bit. In 2D, filter channel 0 of each 32-bit pass
+  keeps only 1/16 (L floored to 1/16), and the swizzle moves it with its
+  component: X of 8, 8_8, 8_8_8_8 and 4_4_4_4, X and its RGRG copy (lane 2)
+  of 16 and 16_16, X and Z of 16_16_16_16 (8_8_8_8 ZWXY has it in lane 2,
+  XXXX in all four, YYYY in none). 8's lanes 1 to 3 and 8_8's lane 2 are
+  filled before the filter and keep 1/64, as do every lane of 5_6_5,
+  6_5_5, 1_5_5_5 and the AS_16 formats.
+  2_10_10_10, 10_11_11 and 11_11_10 (not AS_16) do not lerp their fields:
+  unsigned, each byte of the texel lerps as an 8-bit channel, as
+  24_8_FLOAT's do ((sum b w) >> 12), and the blended word decodes as a
+  point, so fields that cross a byte blend into garbage (2_10_10_10's red
+  256 and 257 at 1/4 give 0). Exact, 1D and 2D. Signed they follow
+  neither rule: byte 0 always matches the byte lerp, which fits 51% to 68%
+  of the 1D words and the field lerp 29% to 35% (open).
+  EXPAND bilinear (num_format 0) lerps exactly (x in 1/4096) and rounds
+  like the point's expansion. Unsigned lerps R = I mod 2^32, I clamped to
+  [-2^31, 2^31 - 1], without the point's + 1; below 2^31 L = floor(x +
+  1/2), from 2^31 L = floor(x), then U = L + (L >= 2^31) as for a point
+  and RTZ(U / 2^32). Signed clamps I to [-2^31, 2^31 - 1] (so +inf and NaN
+  lerp as 2^31 - 1); for m = |x|, from 2^30 M = floor(m) + 1, below it
+  floor(m + 1/2) for x positive and floor(m + 17/32) for x negative (as if
+  a negative x carried a 1/32 one's complement offset; any constant from
+  17/32 to just under 9/16 fits), and the result is sign RTZ(min(M, 2^31) /
+  2^31), -0 for a negative x that rounds to 0. Exact over all 12 EXPAND
+  bilinear tests. The point rules are these with x an integer.
+  Signed 8-bit is sign and magnitude m (7 bits):
   (129 m + (m >> 6)) / 2^14, -128 and -127 give -1. Signed 16-bit is sign
   and magnitude m = min(|v|, 32767): RTZ((32769 m + (m >> 14)) / 2^30).
   DXT1 colours expand to 8 bits first and convert with the 8-bit rule
@@ -357,8 +393,11 @@ What the console does, beyond what the expected results show:
 - 24_8 (`texholedepth`): num_format 0 reads d / 2^24 exactly for d below
   2^15; above, one ulp higher when k = d >> 15 has k & (k + 1) == 0 (d from
   2^b - 2^15 up, b the bit length of d: 0xFFFFFF is 1.0, 0xFFFFFE
-  0x3F7FFFFF). num_format 1 reads the integer d as a float. Bilinear is a
-  float lerp of the converted values. 24_8_FLOAT is the 20e4 decode
+  0x3F7FFFFF): d expands to the 32-bit unorm T = (d (2^24 + 1) + 2^15) >>
+  16 and reads RTZ(T / 2^32). num_format 1 reads the integer d as a float.
+  Bilinear lerps d in one stage, floored to L in 1/64 (1/32 or finer fits
+  too), and expands it the same way, T = (L (2^24 + 1) + 2^21) >> 22:
+  exact in 1D and 2D (`texholefmt`). 24_8_FLOAT is the 20e4 decode
   ((1 + m / 2^20) 2^(e - 15), denormal m 2^-34) for both num_formats;
   bilinear lerps each of the three depth bytes as an 8-bit channel with
   6-bit weights ((a (64 - w) + b w) >> 6, 2D one stage
@@ -385,7 +424,12 @@ What the console does, beyond what the expected results show:
   far from both (0x7A6C and 0xFE93 at 1/4 give 0x9B75, -0.0036).
 - exp_adjust (`texholefmt`, `texholecube`): a power of two scale 2^n of the
   converted result for n = -32 .. 31, point, bilinear, signed and cube
-  faces; 32_FLOAT keeps denormals before the scale.
+  faces. On 32_FLOAT it adds n to the exponent field and leaves exponents
+  0 and 255 alone: denormals, zeros, infinities and NaNs are unscaled, and
+  253 + 2 gives an exponent of 255 over the mantissa (0x7EB84B01 reads
+  0x7FB84B01); only n = 2 is tested. 32_FLOAT bilinear lerps the four bytes
+  as 8-bit channels ((a (64 - w) + b w) >> 6) and then adjusts the
+  exponent the same way.
 - Filters (`texholefilt`): the combinations games use all behave as
   tmips and texlod describe at an explicit LOD: basemap with linear filters
   blends the base level bilinearly whatever the LOD; mixed mag and min
