@@ -326,7 +326,14 @@ What the console does, beyond what the expected results show:
   its 2-bit alpha r 0x55555 F 20. Every other width (2_10_10_10's 10 bits
   and 2-bit alpha, 10_11_11's 10 and 11 bits, 16 bits) is n / (2^k - 1)
   rounded toward zero. Point sampled (`texholeswz`, all 13 uncompressed
-  formats exact); 6_5_5 stores its fields 5, 5, 6 from the low bit. Signed 8-bit is sign and magnitude m (7 bits):
+  formats exact); 6_5_5 stores its fields 5, 5, 6 from the low bit.
+- Fixed bilinear (`texholefmt`): the texels' integers lerp with 6-bit
+  weights in one stage, S = sum t wx wy in 1/4096, floored to L in 1/64
+  (component 0 of 8_8_8_8 keeps only 1/16 in 2D), then L converts like a
+  point n with round half up: unsigned (L r + 32 + 32 (L >> (k + 5))) >> 6
+  over 2^F (8_8_8_8 and both AS_16 widths, every word); signed 8-bit
+  m = min(|L|, 127 * 64), sign (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
+  so a -128 texel weighs -128 in the lerp. Signed 8-bit is sign and magnitude m (7 bits):
   (129 m + (m >> 6)) / 2^14, -128 and -127 give -1. Signed 16-bit is sign
   and magnitude m = min(|v|, 32767): RTZ((32769 m + (m >> 14)) / 2^30).
   DXT1 colours expand to 8 bits first and convert with the 8-bit rule
