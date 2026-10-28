@@ -112,7 +112,8 @@ Suites:
 - `pixel`, `pixel_probes`, `snap`, `snap2`, `msaa`: pixel shader inputs
   (interpolation, PsParamGen), vertex snapping and multisample coverage.
   `centroid`: where smooth interpolators are evaluated by sc_sample_cntl and
-  sampling_pattern.
+  sampling_pattern. `ijprobe`: PsParamGen.zw and attributes over random and
+  right triangles of every small size.
 - `primitives`, `indices`: strips, fans, quads and line strips; indexed draws,
   index offsets, the vertex index clamp and primitive reset.
 - `flow`: shader control flow, predication, loops, calls and jumps.
@@ -501,7 +502,25 @@ What the console does, beyond what the expected results show:
   (9.99696 for 10).
 - Vertex snapping (`snap`, `snap2`): PA_SU_VTX_CNTL quant_mode 5, 6 and 7
   rasterize nothing, at every round_mode. Modes 0 to 4 move the edges of
-  `snap2`'s wide rows as Xenia doesn't, which snaps no vertices.
+  `snap2`'s wide rows as Xenia doesn't, which snaps no vertices. Modes 0 to
+  3 snap screen positions to 1/16, 1/8, 1/4 and 1/2 pixel; round_mode 0
+  truncates, 1 rounds half up, 2 half to even, 3 half to odd. Mode 4 (1
+  pixel) doesn't follow the pattern (round_mode 3 draws rows 15 to 30 of
+  `snap2`'s; open). Coverage, PsParamGen.zw and the attribute weights come
+  from the snapped positions, the attributes themselves are the vertices'.
+- Barycentrics (`ijprobe`, `pixel_probes`, `snap`): PsParamGen.zw is (I, J),
+  the weights of the two vertices that follow the origin vertex in draw
+  order (cyclically). The origin is the vertex of least x, of least y on a
+  tie, whatever the order and winding, except in right triangles with axis
+  aligned legs, where it is the right angle's vertex. I = T20(floor(E / 2A
+  2^25) / 2^25), E the edge function at the pixel centre, 2A the doubled
+  area and T20 a truncation to 20 fraction bits: 96% of `ijprobe`'s values.
+  The rest are 2^-25 low or high, as if the divider's reciprocal had a
+  relative error of up to 1.2 2^-24 that depends on more than 2A (exact
+  halves read 0x3EFFFFF8 except at 2A 25 and 49; open). Attributes are A0 +
+  I (A1 - A0) + J (A2 - A0) within an ulp or two (93% inside the I and J
+  rounding envelope); the order and rounding of those steps are open.
+  Sprites write their (s, t) and rectangles the right triangle's weights.
 - Queries (`queries`): a report is 8 little-endian dwords, total, Z fail, Z
   pass and stencil fail samples, each in two halves that each count half the
   pixels, from counters that run on across reports and titles.
@@ -569,6 +588,32 @@ What the console does, beyond what the expected results show:
   only NOTEQUAL and ALWAYS. When both have the sign bit set (-0 too) and
   differ, the alpha counts as the smaller. Alpha to mask's offset index is
   (x & 1) + 2 (y & 1).
+- Depth planes (`zplane1`, `zplane2`, `zoffset2`), in units of 2^-28:
+  each 2x2 quad takes the exact plane value at its centre, floored to the
+  quarter unit strictly below it, and its pixels add or subtract the half
+  slopes A / 2 and B / 2 (plus at odd x and odd y). Both halves round half
+  away from zero to 15 significant bits of the larger one. Every pixel of
+  `zplane1`; 99.94% of `zplane2`, where the plane with fractional slopes is
+  a unit low at about 1 pixel in 200. Planes through arbitrary float depths
+  (`zoffset2`) fit 93%: there some quads' centres sit 1.5 units below this.
+  Fixed point slopes, rounded products and a centre held to 2^-27 don't
+  explain them (open).
+- Depth conversion (`depthstencil`, every case): D24S8 from interpolated Z
+  takes Z = floor(z 2^28) and stores (Z - (Z >> 24) + 8) >> 4, clamped to
+  [0, 2^24 - 1]; from oDepth, round(z (2^24 - 1)) with z clamped to [0, 1].
+  D24FS8 stores 20e4 (exponent bias 15, 20 mantissa bits, denormals in units
+  of 2^-34) rounded half up from the float's bits, clamped to [0, 2) and
+  negatives to 0.
+- Polygon offset (`depthstencil`, `depthbias`, `depthslope`, `zdepth`,
+  `zoffset2`): the front offset applies to front faces only, the back offset
+  to back faces. The constant O reduces mod 16, a positive one into [-8, 8),
+  a negative one into [-16, 0) (16 acts as 0, 8 as -8, -32 as -16); z + O
+  is floored to 27 significant bits, wraps mod 16 into [-8, 8), clamps to
+  [0, 1] and converts as above (all but one of 1686 cases: z 0.5 with O
+  -(1 + 2^-23) 2^-24 stores 0x7FFFFE, the rule 0x7FFFFF). The scale S adds
+  S / 16 max(|A|, |B|), A and B the depth slopes per pixel, a negative S
+  subtracting it (every plane and scale of `zoffset2`, to the plane rule's
+  rounding). oDepth takes no offset.
 - Hierarchical depth (`hiz1`-`hiz5`): RB_HIZCONTROL bit 0 writes the
   buffer, bit 1 tests it, bit 4 makes the test greater-than; bits above 17
   move it. The test ignores the depth compare, so it rejects ALWAYS draws,
