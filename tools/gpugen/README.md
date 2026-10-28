@@ -322,9 +322,11 @@ What the console does, beyond what the expected results show:
 - Unorm conversion (`texholeswz`, `texholefmt`, `texholedepth`): an n-bit
   field n converts as RTZ((n r + (n >> (k - 1))) / 2^F) in float, with
   k bits, rep r and shift F: 4 bits r 4369 F 16, 5 bits 33 F 10, 6 bits 65
-  F 12, 8 bits 257 F 16, 10 bits 1025 F 20, 16 bits n / 65535 rounded
-  toward zero. A 2-bit alpha of 2_10_10_10_AS_16 is expanded as 10 bits
-  (r 0x55555, F 20). Signed 8-bit is sign and magnitude m (7 bits):
+  F 12, 8 bits 257 F 16; 2_10_10_10_AS_16's 10-bit fields r 1025 F 20 and
+  its 2-bit alpha r 0x55555 F 20. Every other width (2_10_10_10's 10 bits
+  and 2-bit alpha, 10_11_11's 10 and 11 bits, 16 bits) is n / (2^k - 1)
+  rounded toward zero. Point sampled (`texholeswz`, all 13 uncompressed
+  formats exact); 6_5_5 stores its fields 5, 5, 6 from the low bit. Signed 8-bit is sign and magnitude m (7 bits):
   (129 m + (m >> 6)) / 2^14, -128 and -127 give -1. Signed 16-bit is sign
   and magnitude m = min(|v|, 32767): RTZ((32769 m + (m >> 14)) / 2^30).
   DXT1 colours expand to 8 bits first and convert with the 8-bit rule
