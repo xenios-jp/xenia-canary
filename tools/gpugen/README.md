@@ -496,7 +496,13 @@ What the console does, beyond what the expected results show:
   from 4096 as v - 8192 and convert L = 2v with the signed 8-bit fixed rule,
   clamping only the negative side (positives reach 16509/16384). Linear DXT1
   and DXT4_5 filter the 8-bit texels as 8_8_8_8 does (`texps`'s coordinates
-  on texdecode); linear DXT5A and DXN fit no rule tried (98.7% of words).
+  on texdecode). Linear DXT5A and DXN (`texbc4`, and texdecode's pixel
+  shader cases at `texps`'s coordinates) filter each entry as the 8.8 value
+  8v, a 16-bit field in two byte channels as fixed bilinear describes
+  (high byte 1/256 in X, 1/2048 in Y, DXT5A's RRRR fill taking each lane's
+  own channel and an XXXX swizzle copying X's), floor the blend to L in
+  1/512 and convert it (257 L + 256 + 256 [L >= 2^16]) >> 9 over 65536:
+  every word, endpoints and interpolated entries, 6- and 8-value blocks.
 - Gamma (`texgam`, `tfetch`, `texdecode`): an 8-bit field b degammas to
   G8(b) = floor(PWL(b) + 1/2), PWL(b) = b / 4 below 64, (b - 64) / 2 + 16
   below 96, b - 64 below 192, else 2 b - 255, then converts with the 8-bit
