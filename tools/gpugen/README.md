@@ -121,7 +121,10 @@ Suites:
   predicates differing inside a vector (`psflow`, which also has the
   triangle and point vector shapes that change from run to run).
 - `tmips`, `impulse`, `normpoint`, `texdecode`, `bc`: mip levels, layouts,
-  LOD and filtering, point sampling and BC alpha and red decoding.
+  LOD and filtering, point sampling and BC alpha and red decoding. `texps`:
+  texdecode's linear 8_8_8_8 cases with the pixel shader's interpolated
+  coordinates exported beside each fetch. `texgam`: gamma before or after
+  the filter, and 16_16_16_16 gamma over every 16-bit value.
 - `rb`, `blend`, `depth`, `zdepth`, `alpha`, `msaarb`: render target formats,
   blending, depth formats and polygon offset, alpha test and alpha to mask,
   MSAA samples and resolves.
@@ -197,8 +200,9 @@ Suites:
 - `destbase`, `destpitch`, `surfpitch`: Resolve destination bases off 4
   KiB, destination pitches off 32 texels and surface pitches off 80-pixel
   tiles, which titles never program (`cpmem`).
-- `texcube`, `texstack`, `texlod`, `texgrad`, `texaniso`: vertex shader cube
-  map, stacked and 3D fetches, fine LOD, gradient LOD and anisotropy.
+- `texcube`, `texstack`, `texlod`, `texgrad`, `texaniso`, `texdet`: vertex
+  shader cube map, stacked and 3D fetches, fine LOD, gradient LOD and
+  anisotropy, `texdet` for random and nearly rotated gradients.
 - `vizdet1`, `vizdet2`, `vizstatusdet`: VIZ predication and the query status
   registers with the sample counters reset first (`vizdet`); `vizpred1`,
   `vizpred2` and `vizstatus` read them as earlier work left them.
@@ -287,11 +291,15 @@ What the console does, beyond what the expected results show:
   length is that of its larger component, plus (128 - j) / 2^(k + 2) for
   (k, j) = divmod(difference of the two logs, 64) when neither is 0, and
   the isotropic LOD is floor(max(len H, len V)) / 64.
-- Anisotropy (`texaniso`, `texgrad`): at N:1 the LOD is max(major - 64
-  log2 N, min(major, minor + 8 B)), minor = lut(|hx vy - hy vx|) - major and
-  B aniso_bias as an unsigned 4-bit field in 1/8 octaves. A vertex shader's
+- Anisotropy (`texaniso`, `texgrad`, `texdet`): at N:1 the LOD is
+  floor(max(major - 64 log2 N, min(major, minor + 8 B))), major the larger
+  gradient length (not floored), minor = ceil(lut(det) - major) and B
+  aniso_bias as an unsigned 4-bit field in 1/8 octaves. det is |hx vy -
+  hy vx| of the components in texels truncated to 11-bit significands, each
+  product truncated to 11 bits as well; a det of 0 gives major - 64 log2 N.
+  Exact for axis aligned, rotated and random gradients. A vertex shader's
   fetch takes a single tap at that LOD, with no spread along the major
-  axis. Rotated gradients aren't modelled yet.
+  axis.
 - Cube maps (`texcube`): the face is floor(z), 6 to 7.99 reading face 0,
   addressed by clamp(s - 1, 0, 1) and clamp(t - 1, 0, 1) as a 2D layer
   under the fetch constant's clamp modes (at exactly 1 the mode decides).
@@ -353,13 +361,17 @@ What the console does, beyond what the expected results show:
 - Fixed bilinear (`texholefmt`, `texholebil`): the fields lerp with 6-bit
   weights in one stage, S = sum t wx wy in 1/4096 (signed fields two's
   complement), floored to L in 1/64, then L converts like a point n with
-  round half up: unsigned (L r + 32 + 32 (L >> (k + 5))) >> 6 over 2^F with
-  the point's r and F; signed m = min(|L|, (2^b - 1) 64) the same over its
-  magnitude's r and F (8-bit (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
+  round half up: unsigned (L r + 32 + 32 [L r >= 2^(F - 1) 64]) >> 6 over
+  2^F with the point's r and F, the second 32 from a result of 1/2 up (for
+  2_10_10_10_AS_16's 2-bit alpha from L = 97, below the field's top bit;
+  the other widths fit either); signed m = min(|L|, (2^b - 1) 64) the
+  same over its magnitude's r and F (8-bit (129 m + 32 + 32 (m >> 12)) >> 6 over 2^14,
   so a -128 texel weighs -128 in the lerp). Every word of the 8-bit,
   16-bit, 5_6_5, 6_5_5, 1_5_5_5 and AS_16 tests, signed and unsigned, 1D
-  and 2D, except 2_10_10_10_AS_16's 2-bit alpha in 2D (97.3%: 109 words a
-  unit of 2^-20 high, all at x from 1.5 to 2; open). 4_4_4_4 expands its
+  and 2D. In 2D the sum keeps 1/256 rather than 1/64: L = S >> 4 converts
+  with 128 for 32 and a shift of 8 (`texps`, every 8_8_8_8 word, unsigned,
+  signed and gamma; the vertex shader tests' weights, multiples of 1/8,
+  can't tell the two apart). 4_4_4_4 expands its
   fields to bytes first (unsigned 17 n; signed as its point, -8 as -128)
   and filters them as 8-bit. In 2D, filter channel 0 of each 32-bit pass
   keeps only 1/16 (L floored to 1/16), and the swizzle moves it with its
@@ -372,9 +384,9 @@ What the console does, beyond what the expected results show:
   unsigned, each byte of the texel lerps as an 8-bit channel, as
   24_8_FLOAT's do ((sum b w) >> 12), and the blended word decodes as a
   point, so fields that cross a byte blend into garbage (2_10_10_10's red
-  256 and 257 at 1/4 give 0). Exact, 1D and 2D. Signed they follow
-  neither rule: byte 0 always matches the byte lerp, which fits 51% to 68%
-  of the 1D words and the field lerp 29% to 35% (open).
+  256 and 257 at 1/4 give 0). Exact, 1D and 2D. Signed, each field's sign
+  bit is flipped (offset binary) before the byte lerp and flipped back
+  after it, and the word decodes as a signed point. Exact, 1D and 2D.
   EXPAND bilinear (num_format 0) lerps exactly (x in 1/4096) and rounds
   like the point's expansion. Unsigned lerps R = I mod 2^32, I clamped to
   [-2^31, 2^31 - 1], without the point's + 1; below 2^31 L = floor(x +
@@ -439,6 +451,53 @@ What the console does, beyond what the expected results show:
   same level and blend as the constant's would; the blend weights are 1/64. A vertex shader's fetch with
   a basemap or mip point filter and aniso 2:1 or more takes a single tap
   (no anisotropic spread).
+- Coordinates (`tfilter`, `tfilter_probes`, `normpoint`, `texps`): a
+  normalized u truncates toward zero to 24 fraction bits, is multiplied by
+  the size and truncates toward zero to 1/64 texel S, so float(1/3) * 3
+  reads texel 0 and -7.0039 reads like -7. Point takes floor(S); linear
+  takes t = S - 1/2, texels floor(t) and floor(t) + 1 and the weight
+  floor(64 frac(t)). Pixel shader interpolation of texdecode's quads is
+  exact. Clamp modes act on each texel index: 0 wrap, 1 mirror, 2 clamp, 3
+  mirror once then clamp, 6 border, 7 mirror once then border; 4 clamps S
+  to [0, W] and reads texels outside as the border, so the edges blend half
+  with it; 5 clamps S to [-W, W], mirrors negative texels (-i - 1) and
+  reads texels from W up as the border.
+- Border colours (`tfilter`, `tfilter_probes`): 0 transparent black, 1
+  white, 2 (128, 16, 128, 0) and 3 (16, 128, 128, 0) in 8-bit xyzw; 16-bit
+  formats read them as the byte << 8, 8_8_8_8 GAMMA reads them without
+  degamma, and the signed formats, 32_FLOAT and 16_16_16_16_FLOAT read 0.
+- 8in32 (`tfilter_probes`, `tfetch`): the dword is swapped and the 8 and
+  16-bit texels in it are little-endian, texel 0 in the low bits, as the
+  suites describe them.
+- BC blocks (`bc`, `texdecode`, every point word): DXT1 colours expand 565
+  to 8 bits and v = w c0 + (32 - w) c1 with w in 1/32 of 32, 0, 21, 11, or
+  32, 0, 16 and transparent black when c0 <= c1; the colour is v >> 5 under
+  the 8-bit rule. DXT2_3 and DXT4_5 colours are always 4-colour. DXT3 alpha
+  is 17 n. DXT5 alpha weights in 1/32 are 32, 0, 27, 23, 18, 14, 9, 5 for
+  a > z, else 32, 0, 26, 19, 13, 6, then 0 and 255; DXT5 alpha is v >> 5
+  under the 8-bit rule, DXT5A, DXN and CTX1 the 8-bit fixed rule on L = 2v,
+  (514 v + 32 + 32 [v >= 4096]) >> 6 over 65536. CTX1's endpoints hold G in
+  the low byte and R in the high one, weights 32, 0, 21, 11, read RGRG.
+  Signed DXT5A, DXN, DXT3A and CTX1 interpolate the unsigned bytes, read v
+  from 4096 as v - 8192 and convert L = 2v with the signed 8-bit fixed rule,
+  clamping only the negative side (positives reach 16509/16384). Linear DXT1
+  and DXT4_5 filter the 8-bit texels as 8_8_8_8 does (`texps`'s coordinates
+  on texdecode); linear DXT5A and DXN fit no rule tried (98.7% of words).
+- Gamma (`texgam`, `tfetch`, `texdecode`): an 8-bit field b degammas to
+  G8(b) = floor(PWL(b) + 1/2), PWL(b) = b / 4 below 64, (b - 64) / 2 + 16
+  below 96, b - 64 below 192, else 2 b - 255, then converts with the 8-bit
+  rule, alpha too when its sign is gamma. 4, 5 and 6-bit fields replicate to
+  8 bits first. 2_10_10_10, 10_11_11 and 11_11_10 degamma each byte of the
+  texel and field c reads G8(byte c) << (k - 8) (the 2-bit alpha G8(byte 3)
+  >> 6). 16 and 16_16: V = G8(high byte) 256 + G8(low byte), q = min((257 V
+  + 128 + 128 (V >> 15)) >> 8, 65536) / 65536. 16_16_16_16 takes the top 10
+  bits m = n >> 6, V = 16 m, 32 m - 4080, 64 m - 16320 or 128 m - 65280 from
+  m = 0, 256, 384 and 768, mod 2^16 (m = 1022 reads 0), then the same q;
+  exact over all 65536 values. Bilinear degammas each texel and filters the
+  G8 values with the 8-bit rule.
+- Fetch modes (`tfetch`): biased reads the signed rule on n - 2^(k - 1)
+  (a 1-bit alpha +-1); uint and sint read the integer as a float; 32-bit
+  floats pass their bits through, NaN payloads and denormals included.
 - Resolves (`resolverect`): the destination texel is the rectangle's pixel
   after PA_SC_WINDOW_OFFSET, even with vtx_window_offset_enable clear.
   For a 32bpp tiled destination at RB_COPY_DEST_BASE B, the texel at tiled
