@@ -113,7 +113,8 @@ Suites:
   (interpolation, PsParamGen), vertex snapping and multisample coverage.
   `centroid`: where smooth interpolators are evaluated by sc_sample_cntl and
   sampling_pattern. `ijprobe`: PsParamGen.zw and attributes over random and
-  right triangles of every small size.
+  right triangles of every small size. `ijdiv`: PsParamGen.zw over 512 right
+  triangles with random 1/16 legs and offsets, to bound the divider.
 - `primitives`, `indices`: strips, fans, quads and line strips; indexed draws,
   index offsets, the vertex index clamp and primitive reset.
 - `flow`: shader control flow, predication, loops, calls and jumps.
@@ -204,7 +205,8 @@ Suites:
 - `zplane1`-`zplane3`, `zvertex1`, `zvertex2`, `zoffset1`, `zoffset2`,
   `zresolve1`: depth interpolated over triangles, from a vertex's Z, W and
   viewport, with constant polygon offsets, and depth resolved to other
-  formats (`zplane`).
+  formats (`zplane`). `zfine`: planes between 2^-11 and 2^-9 into D24FS8,
+  which shows them to 2^-31.
 - `destbase`, `destpitch`, `surfpitch`: Resolve destination bases off 4
   KiB, destination pitches off 32 texels and surface pitches off 80-pixel
   tiles, which titles never program (`cpmem`).
@@ -598,7 +600,14 @@ What the console does, beyond what the expected results show:
   area and T20 a truncation to 20 fraction bits: 96% of `ijprobe`'s values.
   The rest are 2^-25 low or high, as if the divider's reciprocal had a
   relative error of up to 1.2 2^-24 that depends on more than 2A (exact
-  halves read 0x3EFFFFF8 except at 2A 25 and 49; open). Attributes are A0 +
+  halves read 0x3EFFFFF8 except at 2A 25 and 49; open). The exact form is
+  I = T20(floor(RNE24(E R) 2^25) / 2^25), RNE24 a float product rounded to
+  nearest: RTZ24(1/2A) as R gives 2A 25, 49, 135 and 143 their exact halves
+  (their truncation error is under half an ulp) but not 2A 66, 88, 132 and
+  176. In `ijdiv` each lane takes its own gradient: I and J bound R to
+  disjoint intervals in 11 of 512 triangles, the errors run from -4 to +1.3
+  2^-24 and depend on more than 2A, and the gradient other leg x
+  RTZ24(1/2A) fits 77% of the lanes (open). Attributes are A0 +
   I (A1 - A0) + J (A2 - A0) within an ulp or two (93% inside the I and J
   rounding envelope); the order and rounding of those steps are open.
   Sprites write their (s, t) and rectangles the right triangle's weights.
@@ -718,16 +727,17 @@ What the console does, beyond what the expected results show:
   only NOTEQUAL and ALWAYS. When both have the sign bit set (-0 too) and
   differ, the alpha counts as the smaller. Alpha to mask's offset index is
   (x & 1) + 2 (y & 1).
-- Depth planes (`zplane1`, `zplane2`, `zoffset2`), in units of 2^-28:
-  each 2x2 quad takes the exact plane value at its centre, floored to the
-  quarter unit strictly below it, and its pixels add or subtract the half
-  slopes A / 2 and B / 2 (plus at odd x and odd y). Both halves round half
-  away from zero to 15 significant bits of the larger one. Every pixel of
-  `zplane1`; 99.94% of `zplane2`, where the plane with fractional slopes is
-  a unit low at about 1 pixel in 200. Planes through arbitrary float depths
-  (`zoffset2`) fit 93%: there some quads' centres sit 1.5 units below this.
-  Fixed point slopes, rounded products and a centre held to 2^-27 don't
-  explain them (open).
+- Depth planes (`zplane1`, `zplane2`, `zoffset2`, `zfine`), in units of
+  2^-28: each 2x2 quad takes the exact plane value at its centre, held to 26
+  significant bits and taken strictly below (one step down when exact), and
+  its pixels add or subtract the half slopes A / 2 and B / 2 (plus at odd x
+  and odd y). Both halves round half away from zero to 15 significant bits
+  of the larger one; the centre uses the exact slopes. Every pixel of
+  `zplane1`, 99.93% of `zplane2`, 98.2% of `zfine` and 93.0% of `zoffset2`.
+  A fixed quarter unit instead of 26 bits fits `zfine` 45%. The misses are
+  whole quads one output step off, with centres up to 2 steps of 2^-25
+  relative below this; rounding the products to 27 bits halves `zfine`'s
+  misses but adds to `zoffset2`'s (open).
 - Depth conversion (`depthstencil`, every case): D24S8 from interpolated Z
   takes Z = floor(z 2^28) and stores (Z - (Z >> 24) + 8) >> 4, clamped to
   [0, 2^24 - 1]; from oDepth, round(z (2^24 - 1)) with z clamped to [0, 1].
