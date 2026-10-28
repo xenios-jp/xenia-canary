@@ -738,6 +738,13 @@ What the console does, beyond what the expected results show:
   whole quads one output step off, with centres up to 2 steps of 2^-25
   relative below this; rounding the products to 27 bits halves `zfine`'s
   misses but adds to `zoffset2`'s (open).
+- Sample depth (`zplane3`, every sample of a plane sloped 32769 and 4097
+  units a pixel): at 2x and 4x each sample stores floor(z + A ox + B oy),
+  z the pixel's value by the rule above and (ox, oy) the sample's offset.
+  The Resolve's sample_select s reads offsets (-1/4, 1/4) and (1/4, -1/4)
+  at 2x, (-1/8, -1/8), (1/8, 1/8), (-3/8, 3/8) and (3/8, -3/8) at 4x: the
+  Interpolation samples in the order 1, 0 and 1, 2, 3, 0. How A ox + B oy
+  rounds on other slopes is open.
 - Depth conversion (`depthstencil`, every case): D24S8 from interpolated Z
   takes Z = floor(z 2^28) and stores (Z - (Z >> 24) + 8) >> 4, clamped to
   [0, 2^24 - 1]; from oDepth, round(z (2^24 - 1)) with z clamped to [0, 1].
