@@ -84,8 +84,9 @@ run. Things the console needs that Xenia doesn't:
 - Vertex shader memory export runs in multipass export mode and ends like
   Direct3D's memexport shaders (`memexport_shader`).
 - PsParamGen.xy is the pixel position only with
-  SQ_CONTEXT_MISC.sc_output_screen_xy, and multisampling takes
-  PA_SC_AA_CONFIG as well as RB_SURFACE_INFO.msaa_samples.
+  SQ_CONTEXT_MISC.sc_output_screen_xy (without it, see PsParamGen below),
+  and multisampling takes PA_SC_AA_CONFIG as well as
+  RB_SURFACE_INFO.msaa_samples.
 - These wedge the GPU: texture fetches of formats 0, 1, 13, 21, 57, 62 and
   63 (`tfetch_formats` stops at its test of format 1); a VGT_DMA_SIZE shorter
   than the indices (it counts 16-bit words); a Resolve rectangle off the
@@ -115,6 +116,8 @@ Suites:
   sampling_pattern. `ijprobe`: PsParamGen.zw and attributes over random and
   right triangles of every small size. `ijdiv`: PsParamGen.zw over 512 right
   triangles with random 1/16 legs and offsets, to bound the divider.
+  `noxy`: PsParamGen.xy without sc_output_screen_xy over triangles,
+  rectangles and points.
 - `primitives`, `indices`: strips, fans, quads and line strips; indexed draws,
   index offsets, the vertex index clamp and primitive reset.
 - `flow`: shader control flow, predication, loops, calls and jumps.
@@ -633,6 +636,11 @@ What the console does, beyond what the expected results show:
   center only at 2x with both covered. PsParamGen is always the center. The
   sample offsets are (1/4, -1/4) and (-1/4, 1/4) at 2x, and (3/8, -3/8),
   (-1/8, -1/8), (1/8, 1/8) and (-3/8, 3/8) at 4x, y down.
+- PsParamGen without sc_output_screen_xy (`noxy`, every pixel): xy is
+  the pixel's place in its quad, (x & 1, y & 1) as 0.0 or 1.0, for
+  triangles of either winding and rectangles, with or without a window
+  offset; points also set y's sign bit (-0.0 and -1.0). `pixel_probes`'
+  point grids, drawn after its sprite tests, read 32 to 63 instead (open).
 - Multisample coverage (`msaa`, every slot): a pixel is drawn when the
   triangle covers one of its samples by the top-left rule, at the offsets
   above. With PA_SC_AA_CONFIG.MAX_SAMPLE_DIST 0 a triangle is also dropped
