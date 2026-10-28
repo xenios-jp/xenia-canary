@@ -195,6 +195,10 @@ Suites:
   and Metro: Last Light's sprite blend.
 - `blend7e3`: the 2_10_10_10_FLOAT blender's factors under every op, for
   in-range codes at every exponent and exact 2-bit alphas.
+- `blend7e3b`, `blendfloatlimits`: the 7e3 blender's destination term under
+  constant and alpha factors, every exponent against every constant; both
+  float10 formats' nine `blend` modes over special float32 sources,
+  destinations and constants.
 - `zplane1`-`zplane3`, `zvertex1`, `zvertex2`, `zoffset1`, `zoffset2`,
   `zresolve1`: depth interpolated over triangles, from a vertex's Z, W and
   viewport, with constant polygon offsets, and depth resolved to other
@@ -655,23 +659,28 @@ What the console does, beyond what the expected results show:
   alpha r >> 8 in 0..3. Exact on every `blend` mode; random states in
   `targets1`-`targets3` still leave a few percent of 16_16_16_16 and
   16_16_16_16_FLOAT words one off.
-- 7e3 blending (`blend7e3`, `blend`, `blendoverlap`): 2_10_10_10_FLOAT
-  doesn't normalise. An operand is exponent b and significand 128 | m (m
-  alone at b 0, counted as b 1). E is the larger of the source's exponent
-  and the destination's, the destination's counting only when its factor
-  isn't ZERO (the source's counts even under ZERO). Each operand shifts down
-  to E keeping 2 guard bits (truncated), is multiplied by its factor (q +
-  (q >> 9) out of 1024 for a 10-bit q, 2-bit alphas times 341, constants
-  their 10-bit unorm), and the two combine (+, -, min, max) and floor. The
-  result wraps modulo 512 at E, shifts down a bit per exponent while 256 or
-  more, and stores E << 7 | (r & 127), saturating to 0x3FF past exponent 7
-  and staying r below 128 at exponents 0 and 1. Alpha blends its 2-bit
-  values a 341 + (a >> 1) with the 16_16_16_16 blender, stored r >> 8.
-  Exact for every source factor and op with destination factor ZERO, ONE,
-  INV_SRC_ALPHA or INV_DST_ALPHA; destination SRC_ALPHA, DST_ALPHA,
-  CONSTANT_COLOR and CONSTANT_ALPHA give the destination term a scale that
-  isn't this rule (unknown), and colour factors above 1 multiply roughly by
-  their significand.
+- 7e3 blending (`blend7e3`, `blend7e3b`, `blendfloatlimits`, `blend`,
+  `blendoverlap`): 2_10_10_10_FLOAT doesn't normalise. An operand is
+  exponent b and significand 128 | m (m alone at b 0, counted as b 1). Each
+  operand keeps 2 guard bits (truncated) when shifted, is multiplied by its
+  factor, and the two combine (+, -, min, max) and floor. The factors are q
+  + (q >> 9) out of 1024 for a 10-bit q: 2-bit alphas times 341, constants
+  their 10-bit unorm, and SRC_COLOR / DST_COLOR the operand's significand
+  shifted left 2, its exponent dropped (INV 1 minus these). The shared
+  exponent E depends on the destination factor. Under ZERO, ONE and the INV
+  factors, E is the larger of the source's exponent and the destination's
+  (the destination's counting only when its factor isn't ZERO, the source's
+  even under ZERO) and both operands shift down to E. Under SRC_COLOR,
+  SRC_ALPHA, DST_COLOR, DST_ALPHA, CONSTANT_COLOR and CONSTANT_ALPHA, E is
+  the source's exponent (0 for a zero source), the source doesn't shift, and
+  the destination shifts down by (E - its exponent) mod 8 in red and green
+  and not at all in blue. The result wraps modulo 512 at E, shifts down a
+  bit per exponent while 256 or more, and stores E << 7 | (r & 127),
+  saturating to 0x3FF past exponent 7 and staying r below 128 at exponents
+  0 and 1. Alpha blends its 2-bit values a 341 + (a >> 1) with the
+  16_16_16_16 blender, constants their 10-bit unorm q + (q >> 9), stored r
+  >> 8. Exact on all five suites; `targets1`'s random states leave a few
+  hundred 7e3 words over out-of-range sources.
 - Resolve conversions (`rb`): the source is decoded as the target stores it
   and converted to the destination: unorm destinations round half up,
   16_16_16_16 takes round(n 65535 / 1024) of a fixed point n, 16-bit float
