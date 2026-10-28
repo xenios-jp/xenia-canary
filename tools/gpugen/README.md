@@ -116,6 +116,8 @@ Suites:
   sampling_pattern. `ijprobe`: PsParamGen.zw and attributes over random and
   right triangles of every small size. `ijdiv`: PsParamGen.zw over 512 right
   triangles with random 1/16 legs and offsets, to bound the divider.
+  `ijexact`: PsParamGen.zw over right triangles with legs 12 to 60, whole,
+  shifted a pixel and a sixteenth, so each 2A's R is bounded by many lanes.
   `noxy`: PsParamGen.xy without sc_output_screen_xy over triangles,
   rectangles and points.
 - `primitives`, `indices`: strips, fans, quads and line strips; indexed draws,
@@ -210,7 +212,9 @@ Suites:
   `zresolve1`: depth interpolated over triangles, from a vertex's Z, W and
   viewport, with constant polygon offsets, and depth resolved to other
   formats (`zplane`). `zfine`: planes between 2^-11 and 2^-9 into D24FS8,
-  which shows them to 2^-31.
+  which shows them to 2^-31. `zscan`: four planes between 2^-10 and 2^-9
+  under 64 polygon offsets of 2^-36 apart, which pins each pixel's value
+  to 2^-36.
 - `destbase`, `destpitch`, `surfpitch`: Resolve destination bases off 4
   KiB, destination pitches off 32 texels and surface pitches off 80-pixel
   tiles, which titles never program (`cpmem`).
@@ -624,7 +628,13 @@ What the console does, beyond what the expected results show:
   176. In `ijdiv` each lane takes its own gradient: I and J bound R to
   disjoint intervals in 11 of 512 triangles, the errors run from -4 to +1.3
   2^-24 and depend on more than 2A, and the gradient other leg x
-  RTZ24(1/2A) fits 77% of the lanes (open). Attributes are A0 +
+  RTZ24(1/2A) fits 77% of the lanes (open). In `ijexact` one R per 2A
+  serves every pixel, whatever the triangle's position or sub-pixel
+  offset, and R - 1/2A lies in [-1.5, +0.8] 2^-24 relative: RTZ24(1/2A)
+  fits 32 of its 37 values of 2A, a 14-bit seed with one Newton step 33;
+  2A 715/4, 264, 300 and 352 need R below both (open; settled by 2A chosen
+  where these models differ by more than the lanes' bound, legs long
+  enough that E spans many 2^-25 floors). Attributes are A0 +
   I (A1 - A0) + J (A2 - A0) within an ulp or two (93% inside the I and J
   rounding envelope); the order and rounding of those steps are open.
   Sprites write their (s, t) and rectangles the right triangle's weights.
@@ -772,7 +782,15 @@ What the console does, beyond what the expected results show:
   A fixed quarter unit instead of 26 bits fits `zfine` 45%. The misses are
   whole quads one output step off, with centres up to 2 steps of 2^-25
   relative below this; rounding the products to 27 bits halves `zfine`'s
-  misses but adds to `zoffset2`'s (open).
+  misses but adds to `zoffset2`'s (open). `zscan` reads the centres to
+  2^-36 at z in [2^-10, 2^-9) (where 26 bits is 2^-35): they lie in
+  [-2, +1) 2^-36 of the exact centre, are exact when it falls on 2^-36, and
+  are no monotone function of it. The 26-bit floor fits 12% of its pixels,
+  a floor to 2^-36 54%, and the best fit, 74%, a value per 4x4-quad tile
+  floored to 2^-35 at the tile's corner plus the step to the quad rounded
+  to 2^-36; the misses repeat every 4 quads in x (open; settled by planes
+  sloped in x or y alone, placed at each quad offset of a tile and scanned
+  at 2^-37, which separate a tile reference from stepping across quads).
 - Sample depth (`zplane3`, every sample of a plane sloped 32769 and 4097
   units a pixel): at 2x and 4x each sample stores floor(z + A ox + B oy),
   z the pixel's value by the rule above and (ox, oy) the sample's offset.
