@@ -195,6 +195,8 @@ Suites:
   and Metro: Last Light's sprite blend.
 - `blend7e3`: the 2_10_10_10_FLOAT blender's factors under every op, for
   in-range codes at every exponent and exact 2-bit alphas.
+- `blend32f`: 32_FLOAT's alpha and colour factors on each side, over lanes
+  small enough not to saturate.
 - `blend7e3b`, `blendfloatlimits`: the 7e3 blender's destination term under
   constant and alpha factors, every exponent against every constant; both
   float10 formats' nine `blend` modes over special float32 sources,
@@ -664,9 +666,13 @@ What the console does, beyond what the expected results show:
   destination alpha), constants their fx16, unclamped). Each product is
   floored to Q11 ((v f) >> 9), the two combine, and the result is (r + 1)
   >> 1 clamped to 16 bits. 16_16_16_16_FLOAT runs the same blender on the
-  halves' bit patterns as int16 (constant factors read 0), and 32_FLOAT on
-  the word's two 16-bit halves as int16 lanes (exact for ONE, ZERO and
-  constant factors; its alpha and colour factors are still unknown).
+  halves' bit patterns as int16 (constant factors read 0). 32_FLOAT
+  (`blend32f`) runs it on the word's two 16-bit halves as int16 lanes, the
+  low half under the colour control and the high half (its alpha) under the
+  alpha control. A colour or alpha factor reads a lane value v (1024 - v for
+  INV, min(source alpha, 1024 - destination alpha) for SRC_ALPHA_SATURATE)
+  as sign(v) ((|v| & 255) + (|v| >> 8)) << 8, constants as 0, and each
+  product wraps to 32 bits before the >> 9.
   2_10_10_10_FLOAT_AS_16_16_16_16 uses it too, with the source fx16
   clamped to 32767, the destination's 7e3 value times 1024 and its 2-bit
   alpha a 341 + (a >> 1); colour stores the 7e3 truncation of r / 1024,
