@@ -175,6 +175,9 @@ Suites:
 - `merger1`-`merger3`, `gammablend`, `gammamsaa`, `color7e3`, `msaablend`,
   `samplecov`, `unormresolve`: render targets and exports, gamma, 7e3, MSAA
   blending, sample coverage and resolves (`merger`).
+- `gammaavg`: averaging resolves of 2x and 4x samples written one draw a
+  sample (PA_SC_AA_MASK), read as 8_8_8_8, 8_8_8_8_GAMMA and 2_10_10_10 into
+  k_8_8_8_8 and k_2_10_10_10.
 - `targets1`-`targets4`: the render targets and resolves games use
   (`targets`). `resolverect`: Resolve rectangles, destinations, window
   offsets, scissors, endianness and clears.
